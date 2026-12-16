@@ -1,12 +1,13 @@
 const navToggle = document.querySelector('.nav-toggle');
-const siteNav = document.querySelector('#site-nav');
+const siteNav = document.querySelector('.site-header .site-nav');
 const navClose = document.querySelector('.nav-close');
 const navOverlay = document.querySelector('.nav-overlay');
 const desktopNavQuery = window.matchMedia('(min-width: 900px)');
 
 if (navToggle && siteNav && navOverlay && navClose) {
+  // The visual editor assigns a different navigation ID on each page.
+  navToggle.setAttribute('aria-controls', siteNav.id);
   const focusableSelector = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-  let previousFocus = null;
   let lockedScrollY = 0;
   let isBodyScrollLocked = false;
 
@@ -34,28 +35,28 @@ if (navToggle && siteNav && navOverlay && navClose) {
     document.body.style.left = '';
     document.body.style.right = '';
     document.body.style.width = '';
-    window.scrollTo(0, lockedScrollY);
+    window.scrollTo({ top: lockedScrollY, behavior: 'instant' });
     isBodyScrollLocked = false;
   };
 
   const setOpenState = (isOpen) => {
+    if (isOpen) {
+      const trigger = navToggle.getBoundingClientRect();
+      siteNav.style.setProperty('--menu-x', `${trigger.left + trigger.width / 2}px`);
+      siteNav.style.setProperty('--menu-y', `${trigger.top + trigger.height / 2}px`);
+      lockBodyScroll();
+    } else {
+      unlockBodyScroll();
+      navToggle.focus({ preventScroll: true });
+    }
+    siteNav.inert = !isOpen;
     siteNav.classList.toggle('open', isOpen);
     navOverlay.classList.toggle('open', isOpen);
     navOverlay.hidden = !isOpen;
     navToggle.setAttribute('aria-expanded', String(isOpen));
     siteNav.setAttribute('aria-hidden', String(!isOpen));
 
-    if (isOpen) {
-      lockBodyScroll();
-      previousFocus = document.activeElement;
-      const firstFocusTarget = siteNav.querySelector('button, a');
-      firstFocusTarget?.focus();
-      return;
-    }
-
-    unlockBodyScroll();
-    (previousFocus || navToggle).focus();
-    previousFocus = null;
+    if (isOpen) navClose.focus({ preventScroll: true });
   };
 
   const closeNav = () => setOpenState(false);
@@ -114,6 +115,7 @@ if (navToggle && siteNav && navOverlay && navClose) {
 
   const syncForViewport = () => {
     if (desktopNavQuery.matches) {
+      siteNav.inert = false;
       siteNav.classList.remove('open');
       navOverlay.classList.remove('open');
       navOverlay.hidden = true;
@@ -125,6 +127,8 @@ if (navToggle && siteNav && navOverlay && navClose) {
       return;
     }
 
+    if (siteNav.contains(document.activeElement)) navToggle.focus({ preventScroll: true });
+    siteNav.inert = true;
     siteNav.setAttribute('role', 'dialog');
     siteNav.setAttribute('aria-modal', 'true');
     siteNav.setAttribute('aria-hidden', 'true');
@@ -191,3 +195,31 @@ const yearNode = document.querySelector('#year');
 if (yearNode) {
   yearNode.textContent = new Date().getFullYear();
 }
+
+// Keep keyboard and touch targets still. Wrap only the current text, since
+// some button labels are refreshed after the page has loaded.
+const canPull = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+document.querySelectorAll('a.button, a.button-secondary').forEach((button) => {
+  const release = () => {
+    button.style.removeProperty('--pull-x');
+    button.style.removeProperty('--pull-y');
+  };
+  button.addEventListener('pointermove', (event) => {
+    if (!canPull.matches || event.pointerType !== 'mouse' || button.matches(':disabled')) return;
+    if (!button.children.length) {
+      const label = document.createElement('span');
+      label.className = 'button-label';
+      label.append(...button.childNodes);
+      button.append(label);
+    }
+    const box = button.getBoundingClientRect();
+    const dx = (event.clientX - box.left) / box.width - 0.5;
+    const dy = (event.clientY - box.top) / box.height - 0.5;
+    button.style.setProperty('--pull-x', `${dx * 8}px`);
+    button.style.setProperty('--pull-y', `${dy * 5}px`);
+  });
+  button.addEventListener('pointerleave', release);
+  button.addEventListener('pointercancel', release);
+  button.addEventListener('pointerdown', release);
+  canPull.addEventListener('change', release);
+});
